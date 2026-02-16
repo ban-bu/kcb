@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>科创板IPO问询趋势分析</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PapaParse -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Tabulator (Data Table) -->
+    <link href="https://unpkg.com/tabulator-tables@5.5.0/dist/css/tabulator.min.css" rel="stylesheet">
+    <script type="text/javascript" src="https://unpkg.com/tabulator-tables@5.5.0/dist/js/tabulator.min.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .sidebar {
+            transition: transform 0.3s ease-in-out;
+        }
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-100%);
+                position: fixed;
+                z-index: 50;
+                height: 100vh;
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #888; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555; 
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans h-screen flex overflow-hidden">
+
+    <!-- Mobile Header -->
+    <div class="md:hidden fixed w-full bg-blue-900 text-white p-4 z-40 flex justify-between items-center shadow-md">
+        <h1 class="text-lg font-bold">IPO问询趋势分析</h1>
+        <button id="menu-btn" class="text-white focus:outline-none">
+            <i class="fas fa-bars text-xl"></i>
+        </button>
+    </div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar w-64 bg-white border-r border-gray-200 flex flex-col h-full md:relative absolute top-0 left-0 shadow-lg md:shadow-none pt-16 md:pt-0">
+        <div class="p-6 border-b border-gray-200 bg-blue-50">
+            <h1 class="text-2xl font-bold text-blue-900 flex items-center gap-2">
+                <i class="fas fa-chart-line"></i> IPO趋势分析
+            </h1>
+            <p class="text-xs text-gray-500 mt-1">基于科创板问询回复数据</p>
+        </div>
+        
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+            <!-- Filters -->
+            <div>
+                <h3 class="font-semibold text-gray-700 mb-2 flex items-center justify-between">
+                    <span><i class="fas fa-calendar-alt mr-2 text-blue-500"></i>年份筛选</span>
+                    <div class="space-x-1">
+                        <button id="select-all-years" class="text-xs text-blue-600 hover:underline">全选</button>
+                        <span class="text-gray-300">|</span>
+                        <button id="clear-years" class="text-xs text-gray-500 hover:underline">清空</button>
+                    </div>
+                </h3>
+                <div id="year-filters" class="space-y-1 max-h-40 overflow-y-auto border p-2 rounded bg-gray-50 text-sm">
+                    <!-- Year checkboxes injected here -->
+                    <div class="text-gray-400 text-xs text-center py-2">加载中...</div>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="font-semibold text-gray-700 mb-2 flex items-center justify-between">
+                    <span><i class="fas fa-industry mr-2 text-green-500"></i>行业筛选</span>
+                    <div class="space-x-1">
+                        <button id="select-all-industries" class="text-xs text-blue-600 hover:underline">全选</button>
+                        <span class="text-gray-300">|</span>
+                        <button id="clear-industries" class="text-xs text-gray-500 hover:underline">清空</button>
+                    </div>
+                </h3>
+                <div class="flex items-center space-x-2 mb-2">
+                    <input type="text" id="industry-search" placeholder="搜索..." class="flex-1 w-0 px-2 py-1 text-xs border rounded focus:outline-none focus:border-blue-500">
+                    <input type="number" id="industry-min-count" value="1" min="1" class="w-12 px-1 py-1 text-xs border rounded text-center shrink-0" title="最少包含公司数量">
+                    <button id="btn-industry-min" class="px-2 py-1 text-xs bg-blue-50 text-blue-600 border border-blue-200 rounded hover:bg-blue-100 shrink-0 whitespace-nowrap" title="选中所有数量满足条件的项">选中</button>
+                </div>
+                <div id="industry-filters" class="space-y-1 max-h-48 overflow-y-auto border p-2 rounded bg-gray-50 text-sm">
+                    <div class="text-gray-400 text-xs text-center py-2">加载中...</div>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="font-semibold text-gray-700 mb-2 flex items-center justify-between">
+                    <span><i class="fas fa-building mr-2 text-purple-500"></i>保荐机构筛选</span>
+                    <div class="space-x-1">
+                        <button id="select-all-sponsors" class="text-xs text-blue-600 hover:underline">全选</button>
+                        <span class="text-gray-300">|</span>
+                        <button id="clear-sponsors" class="text-xs text-gray-500 hover:underline">清空</button>
+                    </div>
+                </h3>
+                <div class="flex items-center space-x-2 mb-2">
+                    <input type="text" id="sponsor-search" placeholder="搜索..." class="flex-1 w-0 px-2 py-1 text-xs border rounded focus:outline-none focus:border-blue-500">
+                    <input type="number" id="sponsor-min-count" value="1" min="1" class="w-12 px-1 py-1 text-xs border rounded text-center shrink-0" title="最少包含公司数量">
+                    <button id="btn-sponsor-min" class="px-2 py-1 text-xs bg-blue-50 text-blue-600 border border-blue-200 rounded hover:bg-blue-100 shrink-0 whitespace-nowrap" title="选中所有数量满足条件的项">选中</button>
+                </div>
+                <div id="sponsor-filters" class="space-y-1 max-h-48 overflow-y-auto border p-2 rounded bg-gray-50 text-sm">
+                    <div class="text-gray-400 text-xs text-center py-2">加载中...</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-4 border-t border-gray-200 bg-gray-50 text-xs text-gray-500 text-center">
+            共 <span id="total-records" class="font-bold text-blue-600">0</span> 条记录
+        </div>
+    </aside>
+
+    <!-- Overlay for mobile -->
+    <div id="overlay" class="fixed inset-0 bg-black bg-opacity-50 z-30 hidden md:hidden"></div>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col h-full overflow-hidden pt-16 md:pt-0">
+        <!-- Top Stats Bar REMOVED as per user request -->
+        <!-- 
+        <div class="bg-white border-b border-gray-200 p-6 shadow-sm z-10">
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" id="stats-container">
+                
+            </div>
+        </div> 
+        -->
+
+        <!-- Content Area -->
+        <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
+            
+            <!-- Descriptive Statistics Panel -->
+            <div id="desc-stats-panel" class="bg-white p-4 rounded-lg shadow-sm border border-blue-100 mb-6 hidden">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-2">
+                        <div class="bg-blue-100 p-2 rounded-full text-blue-600">
+                            <i class="fas fa-filter"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs text-gray-500">当前筛选样本量</div>
+                            <div class="text-xl font-bold text-gray-800" id="stat-count">-</div>
+                        </div>
+                    </div>
+                    
+                    <div class="h-8 w-px bg-gray-200 hidden md:block"></div>
+
+                    <!-- Metric Stats -->
+                    <div class="flex flex-wrap gap-6 flex-1 justify-end text-sm">
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500 mb-1">均值 (Mean)</div>
+                            <div class="font-bold text-gray-800 text-lg" id="stat-mean">-</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500 mb-1">中位数 (Median)</div>
+                            <div class="font-bold text-gray-800 text-lg" id="stat-median">-</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500 mb-1">标准差 (Std)</div>
+                            <div class="font-bold text-gray-800 text-lg" id="stat-std">-</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500 mb-1">最小值 (Min)</div>
+                            <div class="font-bold text-gray-800 text-lg" id="stat-min">-</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500 mb-1">最大值 (Max)</div>
+                            <div class="font-bold text-gray-800 text-lg" id="stat-max">-</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-2 pt-2 border-t border-gray-100 text-xs text-right text-blue-400" id="stat-metric-name">
+                    当前指标: -
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="mb-6 border-b border-gray-200">
+                <ul class="flex flex-wrap -mb-px text-sm font-medium text-center" id="tabs-nav">
+                    <li class="mr-2">
+                        <button class="inline-block p-4 border-b-2 border-blue-600 rounded-t-lg active text-blue-600 hover:text-blue-600" data-target="charts-view">
+                            <i class="fas fa-chart-area mr-1"></i> 趋势图表
+                        </button>
+                    </li>
+                    <li class="mr-2">
+                        <button class="inline-block p-4 border-b-2 border-transparent rounded-t-lg hover:text-gray-600 hover:border-gray-300 text-gray-500" data-target="stats-view">
+                            <i class="fas fa-calculator mr-1"></i> 统计检验
+                        </button>
+                    </li>
+                    <li class="mr-2 hidden">
+                        <button class="inline-block p-4 border-b-2 border-transparent rounded-t-lg hover:text-gray-600 hover:border-gray-300 text-gray-500" data-target="table-view">
+                            <i class="fas fa-table mr-1"></i> 数据明细
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Tab Contents -->
+            <div id="tab-contents">
+                
+                <!-- Charts View -->
+                <div id="charts-view" class="tab-content block space-y-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-xl font-bold text-gray-800">年度趋势分析</h2>
+                        <select id="metric-select" class="border-2 border-blue-500 rounded-lg px-4 py-2 text-lg font-bold bg-white shadow-md focus:outline-none focus:ring-4 focus:ring-blue-300 text-blue-700 cursor-pointer hover:bg-blue-50 transition-colors">
+                            <option value="company_total_rounds">主题：公司总轮次</option>
+                            <option value="interval_days">主题：问询间隔(天)</option>
+                            <option value="quant_density">主题：回复定量密度</option>
+                            <option value="question_count">主题：问题数量</option>
+                            <option value="text_similarity">主题：文本相似度</option>
+                            <option value="question_similarity">主题：问题相似度</option>
+                        </select>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-lg shadow border border-gray-200 h-96 relative">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                        <div class="bg-white p-4 rounded-lg shadow border border-gray-200">
+                            <h3 class="text-sm font-semibold text-gray-500 mb-3">年度箱线分布</h3>
+                            <div class="h-64 relative">
+                                <canvas id="boxChart"></canvas>
+                            </div>
+                            <p class="text-xs text-gray-400 mt-2 text-center">* BoxPlot简化展示：最大/最小/均值</p>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow border border-gray-200">
+                             <h3 class="text-sm font-semibold text-gray-500 mb-3">行业对比 (Top 10)</h3>
+                             <div class="h-64 relative">
+                                <canvas id="industryChart"></canvas>
+                             </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow border border-gray-200">
+                             <h3 class="text-sm font-semibold text-gray-500 mb-3">指标分布直方图</h3>
+                             <div class="h-64 relative">
+                                <canvas id="histogramChart"></canvas>
+                             </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow border border-gray-200">
+                             <h3 class="text-sm font-semibold text-gray-500 mb-3">保荐机构对比 (Top 10)</h3>
+                             <div class="h-64 relative">
+                                <canvas id="sponsorChart"></canvas>
+                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stats View -->
+                <div id="stats-view" class="tab-content hidden">
+                    <div class="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
+                        <div class="p-4 bg-gray-50 border-b border-gray-200">
+                            <h2 class="font-bold text-gray-800">趋势显著性检验结果</h2>
+                            <p class="text-xs text-gray-500 mt-1">
+                                基于 Spearman (单调性) 和 Kendall (次序) 相关系数检验年度趋势。
+                                <span class="bg-red-100 text-red-800 px-1 rounded">红色高亮</span> 表示 P < 0.05 (显著)。
+                            </p>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">指标</th>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Spearman Rho</th>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Spearman P-Value</th>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Kendall Tau</th>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Kendall P-Value</th>
+                                        <th class="px-6 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">趋势判定</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="stats-table-body" class="bg-white divide-y divide-gray-200">
+                                    <!-- Filled by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Table View -->
+                <div id="table-view" class="tab-content hidden">
+                    <div class="bg-white rounded-lg shadow border border-gray-200 p-4 h-[calc(100vh-250px)]">
+                        <div id="data-table" class="h-full w-full"></div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
